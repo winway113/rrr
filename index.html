@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>🎰 Crypto Casino · Telegram Mini App</title>
+  <!-- TailwindCSS (через CDN) + неоновые акценты -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Дополнительные неоновые эффекты */
+    .neon-glow {
+      text-shadow: 0 0 8px #c084fc, 0 0 12px #a855f7;
+    }
+    .neon-border {
+      box-shadow: 0 0 10px #a855f7, inset 0 0 5px #a855f7;
+    }
+    .gold-glow {
+      text-shadow: 0 0 6px #fbbf24, 0 0 10px #f59e0b;
+    }
+    /* Анимация подбрасывания монетки */
+    @keyframes coinFlip {
+      0% { transform: rotateY(0deg); }
+      50% { transform: rotateY(720deg); }
+      100% { transform: rotateY(1440deg); }
+    }
+    .flip-animation {
+      animation: coinFlip 1.5s ease-out;
+    }
+    /* Анимация появления */
+    .fade-in {
+      animation: fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-gray-900 text-white font-sans antialiased">
+
+<!-- Контейнер приложения -->
+<div class="max-w-md mx-auto min-h-screen pb-20 relative bg-gray-900/95 backdrop-blur-sm">
+
+  <!-- Верхняя панель (баланс и авторизация) -->
+  <header class="sticky top-0 z-10 bg-gray-800/90 backdrop-blur-md border-b border-purple-500/30 p-4 flex justify-between items-center">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-lg font-bold">🎰</div>
+      <span class="font-semibold text-purple-300 neon-glow">Crypto Casino</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-sm text-gray-300">Баланс:</span>
+      <span id="balance-display" class="text-xl font-bold text-yellow-400 gold-glow">0.00</span>
+    </div>
+  </header>
+
+  <!-- Основная область (меняется в зависимости от выбранной вкладки) -->
+  <main id="app-content" class="p-4 space-y-4 fade-in">
+    <!-- Динамический контент будет рендериться здесь -->
+  </main>
+
+  <!-- Нижняя навигация -->
+  <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-gray-800/95 backdrop-blur-md border-t border-purple-500/30 flex justify-around py-2">
+    <button data-tab="games" class="tab-btn flex flex-col items-center text-purple-300 hover:text-purple-200 transition px-4 py-1 rounded-lg">
+      <span class="text-xl">🎮</span>
+      <span class="text-xs">Игры</span>
+    </button>
+    <button data-tab="referral" class="tab-btn flex flex-col items-center text-purple-300 hover:text-purple-200 transition px-4 py-1 rounded-lg">
+      <span class="text-xl">👥</span>
+      <span class="text-xs">Рефералы</span>
+    </button>
+    <button data-tab="profile" class="tab-btn flex flex-col items-center text-purple-300 hover:text-purple-200 transition px-4 py-1 rounded-lg">
+      <span class="text-xl">👤</span>
+      <span class="text-xs">Профиль</span>
+    </button>
+    <button data-tab="wallet" class="tab-btn flex flex-col items-center text-purple-300 hover:text-purple-200 transition px-4 py-1 rounded-lg">
+      <span class="text-xl">💼</span>
+      <span class="text-xs">Кошелек</span>
+    </button>
+  </nav>
+</div>
+
+<!-- Модальное окно для игр (используется повторно) -->
+<div id="game-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+  <div class="bg-gray-800 w-11/12 max-w-sm rounded-2xl border border-purple-500/50 shadow-2xl p-5">
+    <div class="flex justify-between items-center mb-4">
+      <h3 id="modal-title" class="text-xl font-bold text-purple-300">Игра</h3>
+      <button id="close-modal" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+    </div>
+    <div id="modal-body" class="space-y-4">
+      <!-- Здесь динамически подставляется форма игры -->
+    </div>
+  </div>
+</div>
+
+<script>
+// ------------------------------------------------
+// Глобальное состояние и утилиты
+// ------------------------------------------------
+const API_BASE = '';  // все эндпоинты относительные
+let currentUser = {
+  telegram_id: null,
+  balance: 0,
+  ref_code: null,
+  referral_count: 0,
+};
+
+// Имитация авторизации через Telegram (для локальной разработки)
+function initAuth() {
+  let tgId = localStorage.getItem('telegram_id');
+  if (!tgId) {
+    // Просим ввести любой ID (или можно использовать prompt)
+    tgId = prompt('Введите ваш Telegram ID (для демо):', 'test_user_' + Math.floor(Math.random()*1000));
+    if (!tgId) tgId = 'demo_user';
+    localStorage.setItem('telegram_id', tgId);
+  }
+  currentUser.telegram_id = tgId;
+}
+
+// Базовый fetch с авторизационным заголовком
+async function apiCall(endpoint, method = 'GET', body = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Telegram-Id': currentUser.telegram_id,
+  };
+  const options = { method, headers };
+  if (body) options.body = JSON.stringify(body);
+
+  const response = await fetch(endpoint, options);
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.error || 'Ошибка запроса');
+  }
+  return response.json();
+}
+
+// Обновить баланс в шапке
+function updateBalanceDisplay(balance) {
+  currentUser.balance = balance;
+  document.getElementById('balance-display').textContent = balance.toFixed(2);
+}
+
+// Загрузить данные пользователя
+async function loadUserInfo() {
+  const data = await apiCall('/api/user_info');
+  currentUser = { ...currentUser, ...data };
+  updateBalanceDisplay(data.balance);
+  return data;
+}
+
+// Рендеринг выбранной вкладки
+async function renderTab(tabId) {
+  const content = document.getElementById('app-content');
+  try {
+    await loadUserInfo(); // свежий баланс
+  } catch(e) { /* игнорируем */ }
+
+  switch (tabId) {
+    case 'games':
+      content.innerHTML = renderGamesTab();
+      attachGamesListeners();
+      break;
+    case 'referral':
+      content.innerHTML = await renderReferralTab();
+      attachReferralListeners();
+      break;
+    case 'profile':
+      content.innerHTML = renderProfileTab();
+      attachProfileListeners();
+      break;
+    case 'wallet':
+      content.innerHTML = renderWalletTab();
+      attachWalletListeners();
+      break;
+  }
+}
+
+// ------------------------------------------------
+// Вкладка "Игры"
+// ------------------------------------------------
+function renderGamesTab() {
+  return `
+    <h2 class="text-2xl font-bold mb-4 neon-glow">🎲 Игры</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <!-- Dice -->
+      <div class="game-card bg-gray-800/80 rounded-xl p-4 border border-purple-500/40 hover:border-purple-400 transition cursor-pointer" data-game="dice">
+        <div class="text-4xl mb-2">🎲</div>
+        <div class="font-semibold text-lg">Dice</div>
+        <div class="text-xs text-gray-400">Больше / Меньше</div>
+      </div>
+      <!-- Coinflip -->
+      <div class="game-card bg-gray-800/80 rounded-xl p-4 border border-purple-500/40 hover:border-purple-400 transition cursor-pointer" data-game="coinflip">
+        <div class="text-4xl mb-2">🪙</div>
+        <div class="font-semibold text-lg">Coinflip</div>
+        <div class="text-xs text-gray-400">Орёл или Решка</div>
+      </div>
+      <!-- Plinko -->
+      <div class="game-card bg-gray-800/80 rounded-xl p-4 border border-purple-500/40 hover:border-purple-400 transition cursor-pointer" data-game="plinko">
+        <div class="text-4xl mb-2">🔮</div>
+        <div class="font-semibold text-lg">Plinko</div>
+        <div class="text-xs text-gray-400">Падение шарика</div>
+      </div>
+      <!-- Слоты (Soon) -->
+      <div class="game-card bg-gray-800/60 rounded-xl p-4 border border-gray-600 cursor-default opacity-70">
+        <div class="text-4xl mb-2">🎰</div>
+        <div class="font-semibold text-lg">Слоты</div>
+        <div class="text-xs text-yellow-500">Soon</div>
+      </div>
+      <!-- Мины (Soon) -->
+      <div class="game-card bg-gray-800/60 rounded-xl p-4 border border-gray-600 cursor-default opacity-70">
+        <div class="text-4xl mb-2">💣</div>
+        <div class="font-semibold text-lg">Мины</div>
+        <div class="text-xs text-yellow-500">Soon</div>
+      </div>
+    </div>
+    <div class="mt-6 p-3 bg-purple-900/30 rounded-lg border border-purple-500/30 text-sm text-purple-200">
+      💡 <strong>Ежедневный бонус</strong> доступен раз в 24 часа. Не забудь забрать!
+    </div>
+  `;
+}
+
+function attachGamesListeners() {
+  document.querySelectorAll('.game-card[data-game]').forEach(card => {
+    card.addEventListener('click', () => {
+      const game = card.dataset.game;
+      openGameModal(game);
+    });
+  });
+}
+
+// ------------------------------------------------
+// Модальное окно игры
+// ------------------------------------------------
+let currentGame = null;
+
+function openGameModal(game) {
+  currentGame = game;
+  const modal = document.getElementById('game-modal');
+  const title = document.getElementById('modal-title');
+  const body = document.getElementById('modal-body');
+
+  if (game === 'dice') {
+    title.textContent = '🎲 Dice: Больше/Меньше';
+    body.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm text-gray-300 mb-1">Ставка</label>
+          <input type="number" id="dice-bet" min="0.1" step="0.1" value="10" class="w-full bg-gray-700 border border-purple-500/50 rounded-lg p-2 text-white">
+        </div>
+        <div>
+          <label class="block text-sm text-gray-300 mb-1">Число (2-12)</label>
+          <input type="number" id="dice-target" min="2" max="12" value="7" class="w-full bg-gray-700 border border-purple-500/50 rounded-lg p-2 text-white">
+        </div>
+        <div class="flex gap-2">
+          <button data-direction="over" class="dice-direction flex-1 bg-green-600 hover:bg-green-500 py-2 rounded-lg font-medium">Больше</button>
+          <button data-direction="under" class="dice-direction flex-1 bg-red-600 hover:bg-red-500 py-2 rounded-lg font-medium">Меньше</button>
+        </div>
+        <div id="dice-result" class="text-center p-2 rounded-lg bg-gray-700/50 hidden"></div>
+      </div>
+    `;
+  } else if (game === 'coinflip') {
+    title.textContent = '🪙 Монетка';
+    body.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm text-gray-300 mb-1">Ставка</label>
+          <input type="number" id="coin-bet" min="0.1" step="0.1" value="10" class="w-full bg-gray-700 border border-purple-500/50 rounded-lg p-2 text-white">
+        </div>
+        <div class="flex gap-2">
+          <button data-choice="heads" class="coin-choice flex-1 bg-blue-600 hover:bg-blue-500 py-2 rounded-lg font-medium">🦅 Орёл</button>
+          <button data-choice="tails" class="coin-choice flex-1 bg-yellow-600 hover:bg-yellow-500 py-2 rounded-lg font-medium">🪙 Решка</button>
+        </div>
+        <div id="coin-result" class="text-center p-2 rounded-lg bg-gray-700/50 hidden"></div>
+        <div id="coin-animation" class="text-6xl text-center hidden">🪙</div>
+      </div>
+    `;
+  } else if (game === 'plinko') {
+    title.textContent = '🔮 Plinko';
+    body.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-sm text-gray-300 mb-1">Ставка</label>
+          <input type="number" id="plinko-bet" min="0.1" step="0.1" value="10" class="w-full bg-gray-700 border border-purple-500/50 rounded-lg p-2 text-white">
+        </div>
+        <button id="play-plinko" class="w-full bg-purple-600 hover:bg-purple-500 py-2 rounded-lg font-medium">Бросить шарик</button>
+        <div id="plinko-result" class="text-center p-2 rounded-lg bg-gray-700/50 hidden"></div>
+      </div>
+    `;
+  }
+
+  modal.classList.remove('hidden');
+
+  // Привязка обработчиков для конкретной игры
+  if (game === 'dice') {
+    document.querySelectorAll('.dice-direction').forEach(btn => {
+      btn.addEventListener('click', () => playDice(btn.dataset.direction));
+    });
+  } else if (game === 'coinflip') {
+    document.querySelectorAll('.coin-choice').forEach(btn => {
+      btn.addEventListener('click', () => playCoinflip(btn.dataset.choice));
+    });
+  } else if (game === 'plinko') {
+    document.getElementById('play-plinko').addEventListener('click', playPlinko);
+  }
+
+  document.getElementById('close-modal').addEventListener('click', () => {
+    modal.classList.add('hidden');
+  });
+}
+
+// Игровые функции
+async function playDice(direction) {
+  const bet = parseFloat(document.getElementById('dice-bet').value);
+  const target = parseInt(document.getElementById('dice-target').value);
+  if (bet <= 0) return alert('Минимальная ставка > 0');
+
+  try {
+    const data = await apiCall('/api/play_dice', 'POST', { bet, target, direction });
+    const resultDiv = document.getElementById('dice-result');
+    resultDiv.classList.remove('hidden');
+    resultDiv.innerHTML = `
+      🎲 ${data.dice[0]} + ${data.dice[1]} = ${data.total} <br>
+      ${data.win ? '✅ Выигрыш!' : '❌ Проигрыш'} <br>
+      Выплата: ${data.payout.toFixed(2)}
+    `;
+    updateBalanceDisplay(data.new_balance);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function playCoinflip(choice) {
+  const bet = parseFloat(document.getElementById('coin-bet').value);
+  if (bet <= 0) return alert('Минимальная ставка > 0');
+
+  // Анимация
+  const animDiv = document.getElementById('coin-animation');
+  animDiv.classList.remove('hidden');
+  animDiv.classList.add('flip-animation');
+
+  try {
+    const data = await apiCall('/api/play_coin', 'POST', { bet, choice });
+    setTimeout(() => {
+      animDiv.classList.add('hidden');
+      animDiv.classList.remove('flip-animation');
+      const resultDiv = document.getElementById('coin-result');
+      resultDiv.classList.remove('hidden');
+      resultDiv.innerHTML = `
+        Результат: ${data.result === 'heads' ? '🦅 Орёл' : '🪙 Решка'}<br>
+        ${data.win ? '✅ Выигрыш!' : '❌ Проигрыш'}<br>
+        Выплата: ${data.payout.toFixed(2)}
+      `;
+      updateBalanceDisplay(data.new_balance);
+    }, 1500);
+  } catch (e) {
+    animDiv.classList.add('hidden');
+    alert(e.message);
+  }
+}
+
+async function playPlinko() {
+  const bet = parseFloat(document.getElementById('plinko-bet').value);
+  if (bet <= 0) return alert('Минимальная ставка > 0');
+
+  try {
+    const data = await apiCall('/api/play_plinko', 'POST', { bet });
+    const resultDiv = document.getElementById('plinko-result');
+    resultDiv.classList.remove('hidden');
+    resultDiv.innerHTML = `
+      Шарик упал в слот ${data.slot + 1} (x${data.multiplier})<br>
+      Выплата: ${data.payout.toFixed(2)}
+    `;
+    updateBalanceDisplay(data.new_balance);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+// ------------------------------------------------
+// Вкладка "Рефералы"
+// ------------------------------------------------
+async function renderReferralTab() {
+  const info = await apiCall('/api/referral_info');
+  return `
+    <h2 class="text-2xl font-bold mb-4 neon-glow">👥 Реферальная система</h2>
+    <div class="bg-gray-800/80 rounded-xl p-5 border border-purple-500/40 space-y-4">
+      <div>
+        <p class="text-gray-300 text-sm">Ваш реферальный код:</p>
+        <div class="flex items-center gap-2 mt-1">
+          <span class="bg-gray-700 px-4 py-2 rounded-lg font-mono text-purple-300">${info.ref_code}</span>
+          <button id="copy-ref" class="bg-purple-600 hover:bg-purple-500 p-2 rounded-lg text-sm">📋 Копировать</button>
+        </div>
+      </div>
+      <div>
+        <p class="text-gray-300 text-sm">Реферальная ссылка:</p>
+        <div class="flex items-center gap-2 mt-1">
+          <input type="text" readonly value="${info.ref_link}" class="flex-1 bg-gray-700 p-2 rounded-lg text-sm text-gray-300" id="ref-link-input">
+          <button id="copy-link" class="bg-purple-600 hover:bg-purple-500 p-2 rounded-lg text-sm">📋</button>
+        </div>
+      </div>
+      <div class="pt-3 border-t border-purple-500/30 flex justify-between">
+        <span class="text-gray-300">Приглашено друзей:</span>
+        <span class="text-2xl font-bold text-yellow-400">${info.referral_count}</span>
+      </div>
+      <p class="text-xs text-gray-400">За каждого приглашённого друга вы получаете 50 на баланс.</p>
+    </div>
+  `;
+}
+
+function attachReferralListeners() {
+  document.getElementById('copy-ref')?.addEventListener('click', () => {
+    navigator.clipboard.writeText(currentUser.ref_code);
+    alert('Код скопирован!');
+  });
+  document.getElementById('copy-link')?.addEventListener('click', () => {
+    const input = document.getElementById('ref-link-input');
+    input.select();
+    navigator.clipboard.writeText(input.value);
+    alert('Ссылка скопирована!');
+  });
+}
+
+// ------------------------------------------------
+// Вкладка "Профиль"
+// ------------------------------------------------
+function renderProfileTab() {
+  return `
+    <h2 class="text-2xl font-bold mb-4 neon-glow">👤 Профиль</h2>
+    <div class="bg-gray-800/80 rounded-xl p-5 border border-purple-500/40 space-y-4">
+      <div>
+        <p class="text-gray-300 text-sm">Telegram ID</p>
+        <p class="text-lg font-mono">${currentUser.telegram_id}</p>
+      </div>
+      <div>
+        <p class="text-gray-300 text-sm">Баланс</p>
+        <p class="text-2xl font-bold text-yellow-400">${currentUser.balance.toFixed(2)}</p>
+      </div>
+      <button id="claim-bonus-btn" class="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 py-3 rounded-lg font-semibold text-lg shadow-lg">
+        🎁 Забрать ежедневный бонус
+      </button>
+      <p id="bonus-message" class="text-sm text-center text-green-400"></p>
+    </div>
+  `;
+}
+
+function attachProfileListeners() {
+  document.getElementById('claim-bonus-btn')?.addEventListener('click', async () => {
+    try {
+      const data = await apiCall('/api/claim_bonus', 'POST');
+      updateBalanceDisplay(data.new_balance);
+      document.getElementById('bonus-message').textContent = `✅ Получено ${data.bonus_amount} ед.!`;
+      document.getElementById('claim-bonus-btn').disabled = true;
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+// ------------------------------------------------
+// Вкладка "Кошелек"
+// ------------------------------------------------
+function renderWalletTab() {
+  return `
+    <h2 class="text-2xl font-bold mb-4 neon-glow">💼 Кошелёк</h2>
+    <div class="space-y-4">
+      <!-- Пополнение (демо) -->
+      <div class="bg-gray-800/80 rounded-xl p-5 border border-purple-500/40">
+        <h3 class="text-lg font-semibold mb-2">💰 Пополнение (Демо)</h3>
+        <p class="text-sm text-gray-300 mb-3">Нажмите, чтобы получить 1000 демо-единиц.</p>
+        <button id="demo-deposit" class="w-full bg-green-600 hover:bg-green-500 py-2 rounded-lg font-medium">+1000 Пополнить</button>
+      </div>
+      <!-- Вывод средств -->
+      <div class="bg-gray-800/80 rounded-xl p-5 border border-purple-500/40">
+        <h3 class="text-lg font-semibold mb-2">📤 Вывод средств</h3>
+        <div class="space-y-3">
+          <input type="number" id="withdraw-amount" min="10" step="10" placeholder="Сумма" class="w-full bg-gray-700 border border-purple-500/50 rounded-lg p-2 text-white">
+          <button id="withdraw-btn" class="w-full bg-purple-600 hover:bg-purple-500 py-2 rounded-lg font-medium">Отправить заявку</button>
+          <p id="withdraw-message" class="text-sm text-green-400"></p>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function attachWalletListeners() {
+  document.getElementById('demo-deposit')?.addEventListener('click', async () => {
+    try {
+      const data = await apiCall('/api/demo_deposit', 'POST');
+      updateBalanceDisplay(data.new_balance);
+      alert(`Баланс пополнен на ${data.amount}`);
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+
+  document.getElementById('withdraw-btn')?.addEventListener('click', async () => {
+    const amount = parseFloat(document.getElementById('withdraw-amount').value);
+    if (amount <= 0) return alert('Введите сумму');
+    try {
+      const data = await apiCall('/api/withdraw', 'POST', { amount });
+      updateBalanceDisplay(data.new_balance);
+      document.getElementById('withdraw-message').textContent = '✅ Заявка на вывод создана.';
+      document.getElementById('withdraw-amount').value = '';
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+}
+
+// ------------------------------------------------
+// Инициализация приложения
+// ------------------------------------------------
+async function initApp() {
+  initAuth();
+
+  // Обработка реферальной ссылки при загрузке
+  const urlParams = new URLSearchParams(window.location.search);
+  const ref = urlParams.get('ref');
+  if (ref) {
+    // При наличии реферального кода передаём его при создании пользователя
+    // (будет обработано на бэкенде через get_or_create_user)
+    await apiCall(`/api/user_info?ref=${ref}`);
+    // Очищаем параметр из URL (эстетика)
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
+  // Начальная загрузка
+  await loadUserInfo();
+  renderTab('games');
+
+  // Навигация
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const tab = btn.dataset.tab;
+      renderTab(tab);
+      // Активная подсветка (опционально)
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('text-purple-100', 'bg-purple-900/30'));
+      btn.classList.add('text-purple-100', 'bg-purple-900/30');
+    });
+  });
+
+  // Закрытие модального окна по клику вне его
+  document.getElementById('game-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'game-modal') {
+      document.getElementById('game-modal').classList.add('hidden');
+    }
+  });
+}
+
+// Запуск
+initApp();
+</script>
+</body>
+</html>
